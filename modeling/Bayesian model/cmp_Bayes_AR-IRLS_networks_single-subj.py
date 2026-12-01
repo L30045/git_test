@@ -87,6 +87,7 @@ def load_bayes(model):
         draws_by[parcel] = d - d[:, pre].mean(1, keepdims=True)
         s = az.summary(idata, var_names=['h'], kind='diagnostics')
         rows.append({'parcel': parcel, 'network': parcel.split('_')[0], 'ar_order': int(cd['P']),
+                     'ar_select': cd.attrs.get('ar_select', 'greedy'),   # fits before 2026-12-01: greedy
                      'max_rhat': float(s['r_hat'].max()), 'min_ess_bulk': float(s['ess_bulk'].min()),
                      'divergences': int(idata.sample_stats['diverging'].sum())})
     qc = pd.DataFrame(rows).set_index('parcel')
@@ -100,7 +101,8 @@ for v in variants:
     q = qcs[v]
     print(f"{labels[v]}: {len(q)} fits ({q['converged'].sum()} converged, R-hat <= {rhat_max}), "
           f"{len(set(ar_parcels) - set(q.index))} AR-IRLS parcels without a fit; AR order median "
-          f"{q['ar_order'].median():.0f}, range {q['ar_order'].min()}-{q['ar_order'].max()}")
+          f"{q['ar_order'].median():.0f}, range {q['ar_order'].min()}-{q['ar_order'].max()}; "
+          f"AR order rule: {q['ar_select'].value_counts().to_dict()}")
 use = sorted(set(ar_parcels).intersection(*[set(qcs[v].index[qcs[v]['converged']]) for v in variants]))
 print(f"{len(use)} parcels converged in every Bayes variant")
 
@@ -113,7 +115,7 @@ for parcel in sorted(set(ar_parcels).intersection(*[set(qcs[v].index) for v in v
     for v in variants:
         b = draws[v][parcel].mean(0)
         row.update({f'ar_order_{v}': qcs[v].loc[parcel, 'ar_order'], f'max_rhat_{v}': qcs[v].loc[parcel, 'max_rhat'],
-                    f'divergences_{v}': qcs[v].loc[parcel, 'divergences'],
+                    f'divergences_{v}': qcs[v].loc[parcel, 'divergences'], f'ar_select_{v}': qcs[v].loc[parcel, 'ar_select'],
                     f'shape_r_{v}': np.corrcoef(a, b)[0, 1], f'peak_{v}_uM': b[in_pk].max(),
                     f'rms_ratio_{v}/AR-IRLS': np.sqrt(np.mean(b ** 2) / np.mean(a ** 2))})
     pm_rows.append(row)
