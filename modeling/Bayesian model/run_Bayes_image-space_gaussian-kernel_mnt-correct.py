@@ -25,6 +25,7 @@ import time
 import warnings
 import numpy as np
 import pandas as pd
+import statsmodels.api as sm
 import xarray as xr
 import matplotlib.pyplot as plt
 import pymc as pm
@@ -69,10 +70,15 @@ target_accept = float(os.environ.get('BAYES_TARGET_ACCEPT', 0.9))
 # the injected HRFs. None fits the real data.
 sim_name = os.environ.get('BAYES_SIM_NAME') or None   # override from the shell
 # sim_name = 'sim_mnt-correct_10pct-city_canonical_A0.2_cv0.25_slogsd0.15_jit3_seed0'
-# AR order in samples: BIC on the OLS residuals with Cedalion's bic_arfit (orders 0..pmax, stops at the first
-# BIC increase), the same selection as Cedalion AR-IRLS. The earlier rule (start at 10, add lags while the
-# last lag is significant) forced P >= 10; across 410 parcels x 62 runs the BIC order has median 6
-# (sanity check/check_AR_structure_parcels.py).
+# AR order in samples, by BIC on the OLS residuals (orders 0..pmax):
+#   'greedy' (default): Cedalion's bic_arfit, as in AR-IRLS: stops at the first BIC increase. This can stop far
+#             below the lowest-BIC order (sub-723 DorsAttnB_PostC_2_RH: greedy P = 1 vs lowest-BIC P = 13 on
+#             gradcpt1, a BIC gap of ~1200; sanity check/check_AR-IRLS_iterations.py).
+#   'global': the order with the lowest BIC, every order fit on the same samples (hold_back = pmax)
+# The earlier rule (start at 10, add lags while the last lag is significant) forced P >= 10 (fits before 2026-11-25).
+ar_select = os.environ.get('BAYES_AR_SELECT', 'greedy')   # override from the shell: greedy / global
+if ar_select not in ('global', 'greedy'):
+    raise ValueError(f"BAYES_AR_SELECT must be 'global' or 'greedy', got {ar_select!r}")
 pmax = 30
 plot_event_idx = 2   # third mnt-correct event (0-based, across concatenated runs)
 plot_win = (-2.0, 18.0)  # seconds around the event onset
@@ -127,10 +133,17 @@ def lag_index(run_starts, T, P):
     return t_idx, t_idx[:, None] - np.arange(1, P + 1)[None, :]
 
 
-def select_ar_order(e, pmax):
-    """AR order of e by Cedalion's bic_arfit (as in AR-IRLS). With several runs, e is the concatenated series
-    (as in Cedalion), so only the first P samples after each run boundary see the previous run.
-    Returns P and whether pmax was reached before BIC stopped improving."""
+def select_ar_order(e, pmax, method='greedy'):
+    """AR order of e by BIC. With several runs, e is the concatenated series (as in Cedalion), so only the first
+    P samples after each run boundary see the previous run.
+    'global': argmin of BIC over orders 0..pmax, all fit on samples pmax.. (hold_back) so the BICs are comparable.
+    'greedy': Cedalion's bic_arfit (stops at the first BIC increase), as in AR-IRLS.
+    Returns P and whether the selected order is pmax ('global') / pmax was reached ('greedy')."""
+    if method == 'global':
+        d = pd.Series(e - np.mean(e))
+        bic = [sm.tsa.AutoReg(d, lags=p, hold_back=pmax, trend='c').fit().bic for p in range(pmax + 1)]
+        P = int(np.argmin(bic))
+        return P, P == pmax
     with warnings.catch_warnings(record=True) as w:
         warnings.simplefilter('always')
         fit = bic_arfit(pd.Series(e), pmax=pmax)
@@ -398,12 +411,12 @@ y_s = (y - y_mean) / scale
 # AR order from the OLS residuals of the full design (events + nuisance)
 X_full = np.column_stack([X_ev, N])
 e_ols = y_s - X_full @ np.linalg.lstsq(X_full, y_s, rcond=None)[0]
-P, ar_reached_pmax = select_ar_order(e_ols, pmax)
+P, ar_reached_pmax = select_ar_order(e_ols, pmax, ar_select)
 if ar_reached_pmax:
-    print(f"warning: BIC still decreasing at pmax = {pmax}")
+    print(f"warning: BIC ({ar_select}) selected or was still decreasing at pmax = {pmax}")
 if P == 0:
     raise ValueError("BIC selected AR(0); the model needs P >= 1.")
-print(f"{subject} {select_parcel}: T = {T}, fs = {fs:.2f} Hz, L = {B.shape[1]}, M = {N.shape[1]}, P = {P}")
+print(f"{subject} {select_parcel}: T = {T}, fs = {fs:.2f} Hz, L = {B.shape[1]}, M = {N.shape[1]}, P = {P} ({ar_select} BIC)")
 
 bayes_model = build_model(y_s, X_ev, N, B, P, run_starts, is_smooth_penalty=is_smooth_penalty,
                           is_ridge=is_ridge, h_flat_sd=h_flat_sd)
@@ -505,7 +518,7 @@ if is_save:
         idata.add_groups(constant_data=xr.Dataset(const, attrs={'subject': subject, 'parcel': select_parcel, 'chromo': select_chromo,
                   'run_keys': ','.join(run_keys), 'sim_name': sim_name or '', 'unit': 'micromolar',
                   'hp_design': int(is_hp_design), 'l_cutoff': l_cutoff if is_hp_fNIRS else 0.0,
-                  'ar_order': P, 'target_accept': target_accept}))
+                  'ar_order': P, 'ar_select': ar_select, 'target_accept': target_accept}))
     idata_path = os.path.join(data_save_path, f'{subject}_{model_name}_{select_parcel}_idata.nc')
     try:
         idata.to_netcdf(idata_path)          # needs netCDF4 or h5netcdf
