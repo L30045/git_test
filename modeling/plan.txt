@@ -1,0 +1,8 @@
+Plan (2026-11-25)
+
+1. Understand what the ridge means in the model.
+2. Implement a smooth penalty.
+3. Check if AR-IRLS changes AR order in each iteration.
+4. Understand the meaning of AR in residual. Is it caused by the signal itself and that cannot be explained by
+   the regressors? Or is it caused by the imperfect fit?
+5. Low rank across parcels?

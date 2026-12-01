@@ -43,10 +43,12 @@ from cedalion.math.ar_model import bic_arfit
 
 #%% settings
 subject = os.environ.get('BAYES_SUBJECT', 'sub-723')   # override from the shell for batch runs
-select_parcel = 'DorsAttnB_PostC_2_RH'
+select_parcel = os.environ.get('BAYES_PARCEL', 'DorsAttnB_PostC_2_RH')   # override from the shell
 # select_parcel = 'SomMotA_25_LH'
 select_chromo = 'HbO'
-run_keys = ['gradcpt1'] # runs used for fitting, concatenated in this order (e.g. ['gradcpt1', 'gradcpt2', 'gradcpt3'])
+# runs used for fitting, concatenated in this order (e.g. ['gradcpt1', 'gradcpt2', 'gradcpt3'])
+# override from the shell as a comma-separated list, e.g. BAYES_RUN_KEYS=gradcpt1,gradcpt2,gradcpt3
+run_keys = os.environ.get('BAYES_RUN_KEYS', 'gradcpt1').split(',')
 is_hp_fNIRS = True   # If True, highpass each run at 0.02 Hz before truncation
 l_cutoff = 0.02      # highpass cutoff (Hz)
 # If True (and is_hp_fNIRS), the event regressors are built on the full run, highpassed with the same filter
