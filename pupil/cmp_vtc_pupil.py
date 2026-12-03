@@ -1443,7 +1443,7 @@ _demo_nirs_dir = os.path.join(project_path, _demo_subj, 'nirs')
 _demo_neon_dir = os.path.join(project_path, 'sourcedata', 'raw', _demo_subj, 'eye_tracking')
 
 _physio_file = os.path.join(_demo_nirs_dir,
-    f"{_demo_subj}_task-gradCPT_run-{_demo_run:02d}_recording-eyetracking_physio_20260311_correct_idx.tsv")
+    f"{_demo_subj}_task-gradCPT_run-{_demo_run:02d}_recording-eyetracking_physio_latest.tsv")
 if not os.path.isfile(_physio_file):
     _physio_file = os.path.join(_demo_nirs_dir,
         f"{_demo_subj}_task-gradCPT_run-{_demo_run:02d}_recording-eyetracking_physio.tsv")

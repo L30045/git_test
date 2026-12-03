@@ -190,7 +190,7 @@ APEN_M, APEN_R = 2, 0.2
 PUPIL_BASE_WIN, PUPIL_DERIV_WIN, PUPIL_TEPR_WIN = (-0.2, 0.0), (-0.5, 0.0), (0.6, 1.2)
 PUPIL_EVOKED_N = 13
 MICROSACC_DEG = 1.0
-PHYSIO_SUFFIXES = ['_latest', '_20260423', '_20260311_correct_idx', '']
+PHYSIO_SUFFIXES = ['_latest', '']
 
 
 def get_features_path(subject):

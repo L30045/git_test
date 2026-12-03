@@ -130,12 +130,9 @@ for key_name in tqdm(subj_EEG_dict.keys()):
             continue
         run_id  = int(run_name.split('cpt')[-1])
         run_key = f"run{run_id:02d}"
-        # load physio file (check in priority order: 20260423 → corrected-idx → plain)
+        # load physio file (check in priority order: _latest → plain)
         physio_file = os.path.join(subj_nirs_dir,
-                f"sub-{subj_id}_task-gradCPT_run-{run_id:02d}_recording-eyetracking_physio_20260423.tsv")
-        if not os.path.isfile(physio_file):
-            physio_file = os.path.join(subj_nirs_dir,
-            f"sub-{subj_id}_task-gradCPT_run-{run_id:02d}_recording-eyetracking_physio_20260311_correct_idx.tsv")
+                f"sub-{subj_id}_task-gradCPT_run-{run_id:02d}_recording-eyetracking_physio_latest.tsv")
         if not os.path.isfile(physio_file):
             physio_file = os.path.join(subj_nirs_dir,
                 f"sub-{subj_id}_task-gradCPT_run-{run_id:02d}_recording-eyetracking_physio.tsv")

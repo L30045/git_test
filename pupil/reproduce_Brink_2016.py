@@ -94,7 +94,7 @@ PUP_LABELS = {'diam': 'Baseline diameter', 'deriv': 'Diameter derivative'}
 #%% loading
 def find_physio_file(subj, run_id):
     nirs_dir = os.path.join(project_path, subj, 'nirs')
-    for v in ['_latest', '_20260423', '']:   # _latest == _20260423 (byte-identical)
+    for v in ['_latest', '']:   # corrected alignment, then plain
         f = os.path.join(nirs_dir, f'{subj}_task-gradCPT_run-{run_id:02d}_recording-eyetracking_physio{v}.tsv')
         if os.path.isfile(f):
             return f

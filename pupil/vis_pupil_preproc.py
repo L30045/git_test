@@ -36,7 +36,7 @@ run_id = 3
 dirs = os.listdir(project_path)
 subject_list = sorted([d for d in dirs if 'sub' in d])
 physio_file = os.path.join(subj_nirs_dir,
-                    f"{subj}_task-gradCPT_run-{run_id:02d}_recording-eyetracking_physio_20260423.tsv")
+                    f"{subj}_task-gradCPT_run-{run_id:02d}_recording-eyetracking_physio_latest.tsv")
 if not os.path.isfile(physio_file):
     physio_file = os.path.join(subj_nirs_dir,
         f"{subj}_task-gradCPT_run-{run_id:02d}_recording-eyetracking_physio.tsv")

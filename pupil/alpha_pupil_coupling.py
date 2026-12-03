@@ -64,8 +64,7 @@ def get_eeg_fif(eeg_subj_dir, subj_id, run_id):
 def get_physio_file(subj_nirs, subj_id, run_id):
     """Return the most recent eyetracking physio TSV, checking multiple naming conventions."""
     candidates = [
-        f'sub-{subj_id}_task-gradCPT_run-{run_id:02d}_recording-eyetracking_physio_20260423.tsv',
-        f'sub-{subj_id}_task-gradCPT_run-{run_id:02d}_recording-eyetracking_physio_20260311_correct_idx.tsv',
+        f'sub-{subj_id}_task-gradCPT_run-{run_id:02d}_recording-eyetracking_physio_latest.tsv',
         f'sub-{subj_id}_task-gradCPT_run-{run_id:02d}_recording-eyetracking_physio.tsv',
     ]
     for fname in candidates:
@@ -632,8 +631,7 @@ plt.show()
 def get_rs_physio_file(subj_nirs, subj_id):
     """Find the most recent resting-state eyetracking physio TSV."""
     candidates = [
-        f'sub-{subj_id}_task-RS_run-01_recording-eyetracking_physio_20260423.tsv',
-        f'sub-{subj_id}_task-RS_run-01_recording-eyetracking_physio_20260311_correct_idx.tsv',
+        f'sub-{subj_id}_task-RS_run-01_recording-eyetracking_physio_latest.tsv',
         f'sub-{subj_id}_task-RS_run-01_recording-eyetracking_physio.tsv',
     ]
     for fname in candidates:
@@ -783,7 +781,7 @@ Pipeline
        (a) a preprocessed resting-state EEG file
            sub-<id>_task-Rest_run-01_preproc_eeg.fif  (in derivatives/eeg/sub-<id>/preprocessed_EEG_and_events/)
        (b) a resting-state eyetracking physio file
-           sub-<id>_task-RS_run-01_recording-eyetracking_physio_20260423.tsv  (in <subj>/nirs/)
+           sub-<id>_task-RS_run-01_recording-eyetracking_physio_latest.tsv  (in <subj>/nirs/)
 
 2. Load preprocessed EEG
    - Read the fif file with mne.io.read_raw_fif (preload=True).
@@ -869,8 +867,7 @@ def get_rest_eeg_fif(eeg_subj_dir, subj_id):
 def get_rs_physio_file(subj_nirs, subj_id):
     """Return the RS eyetracking physio TSV (most-recent version first)."""
     candidates = [
-        f'sub-{subj_id}_task-RS_run-01_recording-eyetracking_physio_20260423.tsv',
-        f'sub-{subj_id}_task-RS_run-01_recording-eyetracking_physio_20260311_correct_idx.tsv',
+        f'sub-{subj_id}_task-RS_run-01_recording-eyetracking_physio_latest.tsv',
         f'sub-{subj_id}_task-RS_run-01_recording-eyetracking_physio.tsv',
     ]
     for fname in candidates:

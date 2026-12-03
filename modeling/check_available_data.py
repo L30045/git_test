@@ -67,8 +67,7 @@ for sid in rest_subjects:
     found = any(
         os.path.isfile(os.path.join(nirs_dir, fname))
         for fname in [
-            f'sub-{sid}_task-RS_run-01_recording-eyetracking_physio_20260423.tsv',
-            f'sub-{sid}_task-RS_run-01_recording-eyetracking_physio_20260311_correct_idx.tsv',
+            f'sub-{sid}_task-RS_run-01_recording-eyetracking_physio_latest.tsv',
             f'sub-{sid}_task-RS_run-01_recording-eyetracking_physio.tsv',
         ]
     )
