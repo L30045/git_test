@@ -33,6 +33,8 @@ is_bpfilter = True
 bp_f_range = [0.1, 45] #band pass filter range (Hz)
 is_reref = True
 reref_ch = ['tp9h','tp10h']
+# A flat or noisy mastoid is dropped from the reference per run (utils.select_reref_ch: robust SD ratio between
+# the mastoids > MASTOID_RATIO_MAX = 2, or robust SD < MASTOID_FLAT_UV = 1 µV); so far only sub-747 run-01 (tp9h).
 # reref_ch = None # reref to average
 is_ica_rmEye = True
 select_event = "mnt_correct"
@@ -212,7 +214,8 @@ for vis_subj_id in tqdm(all_subj_ids, desc="subjects"):
         # Step 3 – re-reference ───────────────────────────────────────────────
         EEG_step3 = EEG_step2.copy()
         if is_reref:
-            ref = reref_ch if reref_ch else 'average'
+            ref, _ref_info = select_reref_ch(EEG_step2, reref_ch, verbose=False)
+            print(f"  Re-reference: {ref}  ({_ref_info})")
             EEG_step3.set_eeg_reference(ref_channels=ref, ch_type='eeg', verbose=False)
 
             _savefig(_make_psd_fig(EEG_step3, ch_names, f"{prefix} – Re-reference PSD"),
@@ -437,7 +440,8 @@ for _vhdr_file in _vhdr_files:
     # ── Step 3: re-reference ──────────────────────────────────────────────────
     EEG_step3 = EEG_step2.copy()
     if is_reref:
-        ref = reref_ch if reref_ch else 'average'
+        ref, _ref_info = select_reref_ch(EEG_step2, reref_ch, verbose=False)
+        print(f"  Re-reference: {ref}  ({_ref_info})")
         EEG_step3.set_eeg_reference(ref_channels=ref, ch_type='eeg', verbose=False)
 
     _savefig(_make_psd_fig(EEG_step3, ch_names, f"{_prefix} – Re-reference PSD"),

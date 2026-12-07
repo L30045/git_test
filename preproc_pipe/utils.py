@@ -122,6 +122,58 @@ def check_large_amp_channels(EEG, thres_amp=1000):
         print(f"Warning: channels with large amplitude (>{thres_amp} µV p-p): {bad_chs}")
     return bad_chs
 
+# Mastoid reference check. A noisy mastoid leaks into every scalp channel under a linked-mastoid reference
+# (sub-747 run-01: tp9h robust SD 60 µV vs 16 µV for tp10h; across all other runs the larger / smaller mastoid
+# ratio is 1.00-1.74), so a mastoid is dropped from the reference when it is flat or much noisier than the other.
+MASTOID_RATIO_MAX = 2.0   # drop the larger mastoid when its robust SD exceeds the other's by this factor
+MASTOID_FLAT_UV = 1.0     # robust SD (µV) below which a mastoid counts as flat
+
+
+def mastoid_robust_sd(EEG, chs, l_freq=1.0, h_freq=45.0, win_s=1.0):
+    """Median over 1 s windows of the per-window SD (µV) of 1-45 Hz filtered data: insensitive to slow drift
+    and to a few large transients."""
+    sf = EEG.info['sfreq']
+    x = mne.filter.filter_data(EEG.get_data(picks=chs) * 1e6, sf, l_freq, h_freq, verbose=False)
+    n = int(round(win_s * sf)); k = x.shape[1] // n
+    return np.median(x[:, :k * n].reshape(len(chs), k, n).std(-1), axis=1)
+
+
+def select_reref_ch(EEG, reref_ch, ratio_max=MASTOID_RATIO_MAX, flat_uv=MASTOID_FLAT_UV, verbose=True):
+    """Reference channels to use for this recording.
+
+    reref_ch: the requested reference channels (e.g. ['tp9h', 'tp10h']); None or 'average' is returned unchanged.
+    A channel is dropped from the reference when it is missing, flat (robust SD < flat_uv), or, with two
+    channels, when its robust SD is more than ratio_max x the other's (the larger one is dropped). If no channel
+    is left, falls back to the common average ('average').
+    Returns (ref, info): ref is a channel list or 'average'; info holds the robust SDs and the reason.
+    """
+    if not reref_ch or reref_ch == 'average':
+        return 'average', dict(reason='average requested')
+    chs = [c for c in reref_ch if c in EEG.ch_names]
+    info = dict(requested=list(reref_ch), missing=[c for c in reref_ch if c not in EEG.ch_names])
+    if not chs:
+        info['reason'] = 'no reference channel present'
+    else:
+        sd = dict(zip(chs, mastoid_robust_sd(EEG, chs).round(2).tolist()))
+        info['robust_sd_uV'] = sd
+        bad = {c: 'flat' for c in chs if sd[c] < flat_uv}
+        good = [c for c in chs if c not in bad]
+        if len(good) == 2:
+            hi, lo = sorted(good, key=sd.get, reverse=True)
+            info['ratio'] = round(sd[hi] / sd[lo], 2)
+            if sd[hi] > ratio_max * sd[lo]:
+                bad[hi] = f'{info["ratio"]}x noisier than {lo}'
+        info['dropped'] = bad
+        chs = [c for c in chs if c not in bad]
+        info['reason'] = 'ok' if not bad and not info['missing'] else 'reduced'
+    ref = chs if chs else 'average'
+    if not chs:
+        info['reason'] += '; fell back to common average'
+    if verbose and info['reason'] != 'ok':
+        print(f"Warning: reference {list(reref_ch)} -> {ref} ({info})")
+    return ref, info
+
+
 def eeg_preproc_basic(EEG, is_bpfilter=True, bp_f_range=[0.1, 45], is_check_flat=True, is_check_ch_var=True,
                       is_reref=True, reref_ch=None,
                       is_ica_rmEye=True):
@@ -148,8 +200,9 @@ def eeg_preproc_basic(EEG, is_bpfilter=True, bp_f_range=[0.1, 45], is_check_flat
         EEG.drop_channels(rm_ch_list)
     if is_reref:
         if reref_ch:
-            # re-reference to the average of mastoid (EEG channels only)
-            EEG.set_eeg_reference(ref_channels=reref_ch, ch_type='eeg',verbose=False)
+            # re-reference to the average of mastoid (EEG channels only); a flat or noisy mastoid is dropped
+            ref, _ = select_reref_ch(EEG, reref_ch)
+            EEG.set_eeg_reference(ref_channels=ref, ch_type='eeg',verbose=False)
         else:
             # re-reference to common average
             EEG.set_eeg_reference(ref_channels='average', ch_type='eeg',verbose=False)
