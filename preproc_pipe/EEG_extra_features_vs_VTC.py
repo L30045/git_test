@@ -332,32 +332,41 @@ binned(df, gdf, top_feats, 'binned_by_VTC_top_new_features.png')
 subject_dots(subj_df, gdf, top_feats, 'subject_r_top_new_features.png')
 
 # %% [markdown]
-# ## 5. Summary (run of 2026-11-10; 18 subjects EEG, 12 subjects eye tracking)
+# ## 5. Summary (run of 2026-12-07; 18 subjects EEG, 12 subjects eye tracking)
 #
-# 97 features (91 new, 6 reference); FDR within family. Effect sizes are small throughout (|r| <= 0.07 after
-# partialling run and time-on-task), similar to the band-power result in `EEG_features_vs_behavior.py`.
+# 97 features (91 new, 6 reference); FDR within family; 6 FDR-significant tests. Effect sizes are small throughout
+# (|r| <= 0.07 after partialling run and time-on-task), similar to the band-power result in `EEG_features_vs_behavior.py`.
 #
-# * **Survives FDR, partialled:** only the *reference* Fz theta power (10 s centred window; r = 0.070, 16/18 subjects
-#   positive, q = 0.005), i.e. higher frontal theta out of the zone. This replicates the earlier 20 s band-power
-#   finding with a shorter window, and runs opposite to Solís-Vivanco et al. (2024), who report *lower* frontal-midline
-#   theta out of the zone; theirs is stimulus-locked theta around transitions, ours is ongoing power.
+# *Change from the 2026-11-10 run:* sub-747 is now referenced to tp10h only (its tp9h was noisy; see
+# `utils.select_reref_ch`). Before, every sub-747 trial failed the peak-to-peak rejection, so it had no trial or
+# rolling features (n = 17 there); now ~275 of 449 trials pass and it is included (n = 18). Its window features
+# changed because the shared tp9h noise is gone. The 2026-11-10 outputs are in `backup_run_2026-11-10/`; rerunning
+# with sub-747's old features reproduces them exactly, so every change below comes from sub-747.
+#
+# * **Survives FDR, partialled:** the *reference* Fz theta power (10 s centred window; r = 0.066, 16/18 subjects
+#   positive, q = 0.006), i.e. higher frontal theta out of the zone, and Cz theta trial-to-trial SD (r = 0.060,
+#   16/18, q = 0.035; was q = 0.077 without sub-747), i.e. more variable theta out of the zone, the direction
+#   Solís-Vivanco et al. (2024) report. The Fz theta power result replicates the earlier 20 s band-power finding with
+#   a shorter window, and runs opposite to Solís-Vivanco et al., who report *lower* frontal-midline theta out of the
+#   zone; theirs is stimulus-locked theta around transitions, ours is ongoing power.
 # * **Survives FDR, raw only (not partialled):** pupil-size variation (SD of pupil in 10 s; r = 0.10, 11/12 subjects,
 #   q = 0.007; partialled r = 0.067, p = 0.011, q = 0.17) and Oz stimulus-locked theta (r = 0.041, q = 0.03;
 #   partialled q = 0.09). With unsmoothed VTC, pupil-size variation also survives raw (q = 0.013). Part of these
 #   relations is shared with slow time-on-task drifts.
-# * **Trends (p < 0.05, q < 0.2, partialled):** theta trial-to-trial SD at Cz / Fz (r = 0.057 / 0.034; more variable
-#   theta out of the zone, the direction Solís-Vivanco et al. report), Fz theta/beta ratio (0.055), Fz aperiodic
-#   offset (0.051), Pz theta ITPC (-0.056; less phase locking out of the zone); q = 0.077-0.115.
+# * **Trends (p < 0.05, q < 0.2, partialled):** Fz aperiodic offset (r = 0.040), Cz theta power (0.058), Fz theta/beta
+#   ratio (0.048), Fz theta trial-to-trial SD (0.047); q = 0.09-0.18. Pz theta ITPC (-0.045, p = 0.08) and Fz alpha
+#   power (0.042, p = 0.12) no longer reach p < 0.05 now that sub-747's linked-mastoid noise is gone.
 #   Baseline-pupil trial SD has p = 0.044 but q = 0.33.
 #   The quintile curves rise mostly between quintiles 1 and 2-3, i.e. the most in-the-zone fifth differs most.
 # * **No relation:** aperiodic exponent, IAF, periodic (1/f-removed) alpha / theta, median frequency, coherence,
-#   P1/N1, CPP slope / amplitude, TEPR, blink / fixation / saccade / microsaccade metrics, wavelet entropy / energy.
+#   P1/N1, CPP slope / amplitude, TEPR, blink / fixation / saccade / microsaccade metrics, wavelet entropy.
 #   Periodic theta (1/f removed) does not track VTC although total theta does, so the theta effect may be partly
 #   broadband (aperiodic offset trends the same way).
-# * **Inverted-U / U:** no quadratic term survives FDR (largest: Oz theta power U-shape, p = 0.003, q = 0.14). The
-#   baseline pupil goes in the direction of van den Brink et al. (2016): their inverted-U in performance is a U in
-#   VTC (worse at small and large pupil), and the pupil quadratic term is positive (mean 0.037, 12 subjects,
-#   p = 0.044) but does not survive FDR (q > 0.3).
+# * **Inverted-U / U:** one quadratic term survives FDR: Fz wavelet delta energy (U-shape, mean 0.028, 14/18 subjects,
+#   q = 0.042; was q = 0.09 without sub-747). Next: Pz N1 (p = 0.005, q = 0.09). The Oz theta power U-shape weakened
+#   (p = 0.017, was 0.003). The baseline pupil goes in the direction of van den Brink et al. (2016): their inverted-U
+#   in performance is a U in VTC (worse at small and large pupil), and the pupil quadratic term is positive
+#   (mean 0.037, 12 subjects, p = 0.044) but does not survive FDR (q > 0.3).
 # * Caveats: eye-tracking n = 12 (sub-671/695/747/755/765 have no physio file; sub-763 and sub-746 runs 1-2 have no
 #   fNIRS-time events.tsv to place the eye data on); Neon accuracy limits microsaccades; blinks and saccades are rare
 #   during the task, so 10 s rates are often 0.

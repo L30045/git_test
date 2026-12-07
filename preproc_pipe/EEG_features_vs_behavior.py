@@ -430,12 +430,30 @@ subject_dots(subj_df, top_features(gdf), 'subject_r_top_features.png')
 binned_by_vtc(df, gdf, 'binned_by_VTC_top_features.png')
 
 # %% [markdown]
-# ## 5. Summary (run of 2026-11-05, 18 subjects)
+# ## 5. Summary (run of 2026-12-07, 18 subjects; 41 FDR-significant pairs)
 #
-# * **P3 vs accuracy (strongest).** Correct withholds have a larger P3 than commission errors (d ≈ 0.4–0.6 at Cz/Pz, q ≤ 0.003, every amplitude estimator) and an earlier Cz woody latency (d = −0.36). **Caveat:** mnt-incorrect trials contain a button press (median RT 540 ms), so motor potentials overlap the P3 window; this contrast is partly confounded.
-# * **Pre-trial band power vs accuracy.** Errors follow higher Pz alpha (d = −0.24), Fz theta (−0.23) and Fz delta (−0.21) in the 20 s before onset.
-# * **Band power vs VTC_smoothed.** Out of the zone, theta/alpha/beta power at Pz/Oz is higher, consistently but weakly (time-on-task partialled r ≈ 0.08, q ≈ 0.03); the quintile curves rise monotonically.
-# * **ERP vs VTC / RT_prev:** nothing survives FDR (best: Cz N2 MLR latency vs RT_prev, r = 0.09, p = 0.005, q = 0.38).
+# *Changes from the 2026-11-05 run* (outputs in `backup_run_2026-11-05/`):
+# 1. That run predates commit 4e6b221 (2026-11-05 16:09), which moved the P3 search window from 0.60-0.95 s to
+#    0.25-0.80 s; the features were re-extracted but this analysis was not rerun. This flips the P3 latency vs
+#    accuracy results (e.g. Pz FAL50 d = -0.41 -> +0.40) and changes the P3 amplitude effect sizes. Band power is unaffected.
+# 2. sub-747 is now referenced to tp10h only (bad tp9h; `utils.select_reref_ch`). This changes only its band power
+#    (it has no clean mountain ERP epochs before or after).
+#
+# * **P3 vs accuracy (strongest).** Correct withholds have a larger P3 than commission errors (d = 0.3-0.6 at Cz/Pz,
+#   q <= 0.035, every amplitude estimator; Woody: Pz 0.53, Cz 0.63). P3 latency depends on the estimator: FAL50,
+#   local-peak and MLR latencies are *later* for correct withholds (d = 0.33-0.40 at Cz/Pz, q <= 0.04), while the Cz
+#   Woody latency is earlier (d = -0.19, q = 0.03). **Caveat:** mnt-incorrect trials contain a button press (median
+#   RT 540 ms), so motor potentials overlap the 0.25-0.80 s P3 window; this contrast is partly confounded, and the
+#   latency results most of all.
+# * **Pre-trial band power vs accuracy.** Errors follow higher Pz alpha (d = -0.24), Fz theta (-0.23), Fz delta
+#   (-0.21) and Oz alpha (-0.18) in the 20 s before onset (q <= 0.03).
+# * **Band power vs VTC_smoothed.** Out of the zone, power is higher, consistently but weakly (time-on-task partialled):
+#   Oz beta after onset (r = 0.11, 18/18 subjects, q = 0.008), Pz beta after (0.10, q = 0.04), Oz alpha after (0.09,
+#   q = 0.02), Pz theta before (0.06, q = 0.048). With unsmoothed VTC: Oz alpha / beta after and Pz theta before
+#   (r = 0.03-0.04, q = 0.02). Pz alpha before onset no longer survives FDR (r = 0.055, q = 0.27; was 0.083,
+#   q = 0.03): part of it came from sub-747's linked-mastoid noise.
+# * **ERP vs VTC / RT_prev:** nothing survives FDR (best: Oz P3 MLR latency vs VTC_smoothed, r = 0.07, q = 0.28;
+#   Cz N2 MLR latency vs RT_prev, r = 0.09, q = 0.38).
 # * **Band power vs own-trial RT:** nothing survives FDR.
 # * **Behaviour:** VTC_smoothed and RT_prev barely correlate within subject (median r ≈ 0.05), so RT variability (VTC) and recent speed are largely separate dimensions.
-# * For the HRF design matrix: the VTC relations are reliable but tiny (r ≈ 0.08), so the EEG modulators carry little attention-state information beyond what VTC itself would.
+# * For the HRF design matrix: the VTC relations are reliable but tiny (r ≈ 0.03-0.11), so the EEG modulators carry little attention-state information beyond what VTC itself would.

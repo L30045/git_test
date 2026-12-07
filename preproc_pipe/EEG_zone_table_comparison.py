@@ -452,24 +452,33 @@ fig.savefig(os.path.join(OUT_DIR, 'zone_agreement.png'), dpi=150, bbox_inches='t
 plt.show()
 
 # %% [markdown]
-# ## 6. Summary (run of 2026-11-10, 17-18 subjects)
+# ## 6. Summary (run of 2026-12-07, 17-18 subjects)
 #
-# The zone split is behaviourally valid: d' 3.62 in vs 2.83 out (paired p < 1e-4).
+# Rerun after sub-747 was re-referenced to the right mastoid only (its left mastoid was noisy; see
+# `select_reref_ch` in utils.py). With the linked reference every sub-747 trial failed the peak-to-peak rejection, so
+# sub-747 used to drop out of the stimulus-locked theta, CPP and ITPC rows (n = 17); it now enters them (n = 18). It
+# still has too few clean mnt_correct and Oz epochs (< 10 per zone) for the P3, P1 / N1 and Oz ITPC rows, which are
+# unchanged. Previous outputs: `EEG_zone_table/backup_run_2026-11-10/`.
+#
+# The zone split is behaviourally valid: d' 3.64 in vs 2.89 out (paired p = 1e-4, n = 18).
 #
 # | Row | Literature (out vs in) | Ours | Verdict |
 # |---|---|---|---|
-# | Frontal-midline theta, transition-locked | lower | **higher** at Fz (dz = +0.57, p = 0.03, q = 0.14) and Cz (+0.79, p = 0.005, q = 0.06); the Fz theta time course is higher out of the zone over the whole trial | opposite, nominally |
-# | Theta variability across the run | high-variability people have a bigger d' drop | between subjects r = -0.28 (p = 0.28, n = 17); within subject higher out (dz = +0.37, p = 0.14; partial r p = 0.014) | not replicated (between); trend in the expected direction (within) |
-# | Posterior alpha power | higher | higher at Oz (dz = +0.46, p = 0.07; partial r = 0.055, p = 0.012) and Pz (+0.43, p = 0.09) | same direction, not significant |
-# | P3 (no-go) | smaller | window mean unchanged (p > 0.5), but the grand average peaks lower and later out of the zone (7.8 vs 6.3 uV, p < .05 at 0.63-0.73 s) | partly: peak / latency, not window mean |
+# | Frontal-midline theta, transition-locked | lower | **higher** at Cz (dz = +0.61, p = 0.019, q = 0.17); Fz in the same direction (+0.49, p = 0.051); the Fz theta time course is higher out of the zone for most of the trial (p < .05 at 0.26-0.30 s) | opposite, nominally (Cz) |
+# | Theta variability across the run | high-variability people have a bigger d' drop | between subjects r = -0.09 (p = 0.71, n = 18); within subject higher out (dz = +0.44, p = 0.08; partial r p = 0.016) | not replicated (between); trend in the expected direction (within) |
+# | Posterior alpha power | higher | higher at Oz (dz = +0.34, p = 0.16) and Pz (+0.15, p = 0.53) | same direction, not significant |
+# | P3 (no-go) | smaller | window mean unchanged (p > 0.5), but the grand average peaks lower and later out of the zone (7.8 vs 6.3 uV, p < .05 at 0.64-0.72 s) | partly: peak / latency, not window mean |
 # | P1 / N1 | smaller | no effect; the gradual transitions evoke no clear P1 / N1 at Oz, so this row is weakly testable | no effect |
-# | CPP build-up rate | slower, more variable | single-trial slope and its SD unchanged (p > 0.3); grand average: more negative pre-response trough and steeper rise in the zone (p < .05 at -0.56 to -0.28 and -0.22 to -0.15 s) | partly (grand average only) |
-# | Trial-to-trial response variability | higher | theta ITPC lower out of the zone at Pz (dz = -0.68, p = 0.013, q = 0.09) and Oz (-0.51, p = 0.06) | agree, nominally (ITPC used as proxy) |
+# | CPP build-up rate | slower, more variable | single-trial slope and its SD unchanged (p > 0.25); grand average: more negative pre-response trough and steeper rise in the zone (p < .05 at -0.56 to -0.35 and -0.20 to -0.14 s) | partly (grand average only) |
+# | Trial-to-trial response variability | higher | theta ITPC lower out of the zone at Pz (dz = -0.58, p = 0.026, q = 0.17) and Oz (-0.51, p = 0.06) | agree, nominally (ITPC used as proxy) |
 # | Responses to background distractors | smaller (fMRI) | not testable without a distractor manipulation | - |
 #
-# None of the 13 directional contrasts survives Benjamini-Hochberg FDR (smallest q: Cz theta 0.063, Pz ITPC 0.086), so
-# the verdicts are nominal. The continuous analysis agrees: Pz theta ITPC (rolling, 15 trials) vs VTC_smoothed with
-# time-on-task partialled is r = -0.056, p = 0.026, q = 0.115 (EEG_extra_features_vs_VTC.py).
+# None of the 13 directional contrasts survives Benjamini-Hochberg FDR (smallest q: Cz theta and Pz ITPC, 0.17), so
+# the verdicts are nominal. Changes from the 2026-11-10 run: posterior alpha weakened (Oz dz +0.46 -> +0.34,
+# Pz +0.43 -> +0.15; part of it came from sub-747's noisy mastoid), Fz stimulus-locked theta fell just above p = 0.05,
+# and the between-subject theta-variability correlation went from -0.28 to -0.09. The continuous analysis agrees on
+# ITPC direction but not significance: Pz theta ITPC (rolling, 15 trials) vs VTC_smoothed with time-on-task
+# partialled is r = -0.045, p = 0.077, q = 0.23 (EEG_extra_features_vs_VTC.py).
 # Caveats: the zone split is not corrected for time-on-task; the
 # response-locked CPP baseline is the pre-onset interval, so its level depends on RT, which differs between zones by
 # construction (VTC is RT deviation).
