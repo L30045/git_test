@@ -14,8 +14,12 @@ Rscript() { "$RS" "$@"; }
 # CONVERT_ARGS passes options to step 0, e.g. the Tobii dropout sensitivity variant:
 #   GRADCPT_DATA_DIR=.../replicate_Moya_fill75/data GRADCPT_OUTPUT_DIR=.../replicate_Moya_fill75/outputs \
 #   CONVERT_ARGS="--fill-tobii-dropouts-ms 75" bash run_all.sh
+# PREPROCESS_ARGS passes options to step 1, e.g. the Tobii spike-threshold sensitivity variant
+# (fill75 dropouts + 16 x MAD velocity rule on Tobii runs only; see README):
+#   GRADCPT_DATA_DIR=.../replicate_Moya_tobii16/data GRADCPT_OUTPUT_DIR=.../replicate_Moya_tobii16/outputs \
+#   CONVERT_ARGS="--fill-tobii-dropouts-ms 75" PREPROCESS_ARGS="--tobii-velocity-mad-multiplier 16" bash run_all.sh
 echo "== 0. Convert BIDS data to Moya's input layout"; "$PY" 00_convert_inputs/convert_bids_to_moya.py ${CONVERT_ARGS:-}
-echo "== 1. Pupil preprocessing and run QC";        "$PY" 01_preprocessing/preprocess_pupil.py
+echo "== 1. Pupil preprocessing and run QC";        "$PY" 01_preprocessing/preprocess_pupil.py ${PREPROCESS_ARGS:-}
 echo "== 2. Trial and interval tables";             "$PY" 02_trial_tables/build_trial_tables.py
 echo "== 3. Behavioural summary";                   "$PY" 03_behavior/behavior_summary.py
 echo "== 4. Aim 1 and lag models (Figure 1)"
