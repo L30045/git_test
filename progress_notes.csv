@@ -1,4 +1,12 @@
 hash,date,subject,kind,note,next_step
+8f24a1c,2026-12-07,Rerun EEG behaviour/VTC/zone analyses with sub-747 re-referenced,,,
+85c4a35,2026-12-07,EEG: drop flat/noisy mastoid from reference; whole-run theta vs commission errors,,,
+2714760,2026-12-03,Replicate pupil analysis,,,
+9515f80,2026-12-01,"Bayes: report AR order rule in network comparison, document BAYES_AR_SELECT in summary notebook",,,
+6efc1e0,2026-12-01,"Bayes: BAYES_AR_SELECT option (greedy bic_arfit default, global-min BIC opt-in), record ar_select in idata",,,
+e936a71,2026-12-01,Sanity check: AR order and coefficients across AR-IRLS iterations and runs,,,
+09a0e7a,2026-12-01,"Bayes: parcel and run overrides, network comparison with AR-IRLS, ridge notes",,,
+4b1b786,2026-12-01,Add progress tracker notebook and commit notes,,,
 d1a648a,2026-11-25,Ignore pysnirf2.log,infra,Stop tracking pysnirf2.log,
 0e0d73a,2026-11-25,Ignore Python bytecode,infra,Stop tracking __pycache__ / .pyc,
 de449d9,2026-11-25,"Bayes: shell overrides for sim_name, ridge and hpDesign",infra,"Bayes: sim_name, ridge, hpDesign settable from shell for batch runs",
