@@ -43,6 +43,8 @@
 # 7. *Group-level VTC images.* Analysis 5 at group level: trials binned by VTC_smoothed quantile within each run,
 #    per-subject bin × time images of power, PPC and phase averaged across subjects, and a per-time Spearman trend
 #    across bins tested across subjects (section 13).
+# 8. *Evoked removed.* Each subject's average evoked theta (per event and channel) subtracted from every trial before
+#    power is taken (induced power); is the event-related theta more than the evoked wave? (section 14).
 #
 # **Caveats.** Stimuli come every 0.8 s, so the ±0.8 s window spans the previous and next trial; phase locking
 # before 0 is expected from the stimulus rhythm alone. mnt_incorrect and the response-locked events contain a
@@ -135,7 +137,7 @@ OUT_DIR = os.path.join(data_save_path, 'xSubj_results', 'cmp_EEG_theta_vs_behavi
 os.makedirs(OUT_DIR, exist_ok=True)
 mne.set_log_level('ERROR')
 PARAMS = dict(THETA_BAND=THETA_BAND, TRANS_BW=TRANS_BW, EPOCH_WIN=EPOCH_WIN, REJECT_PTP_UV=REJECT_PTP_UV,
-              ART_SEG=ART_SEG, MIN_GOOD_FRAC=MIN_GOOD_FRAC, CH_NAMES=CH_NAMES)
+              ART_SEG=ART_SEG, MIN_GOOD_FRAC=MIN_GOOD_FRAC, CH_NAMES=CH_NAMES, ACC_VERSION=2)
 
 # colours: categorical slots in fixed order (condition identity), text inks, grid
 COL = {'city_correct': '#257de0', 'mnt_correct': '#f47230', 'mnt_incorrect': '#00b894'}
@@ -150,8 +152,8 @@ plt.rcParams.update({'font.size': 9, 'axes.edgecolor': INK2, 'axes.labelcolor': 
 
 # %% [markdown]
 # ## 2. Band-pass + Hilbert per run; accumulate per subject
-# Per subject, event and channel: sum of unit phase vectors S(t), sum of power P(t), trial count n
-# (PPC = (|S|² - n) / (n(n - 1)), mean power = P / n). Zone sums for city_correct. One row per run for analysis 3.
+# Per subject, event and channel: sum of unit phase vectors S(t), sum of analytic values Z(t), sum of power P(t),
+# trial count n (PPC = (|S|² - n) / (n(n - 1)), mean power = P / n, evoked theta = Z / n; analysis 8). Zone sums for city_correct. One row per run for analysis 3.
 
 # %%
 def label_trials(ev):
@@ -171,8 +173,8 @@ def theta_analytic(data, sfreq):
 
 
 def new_acc(nt):
-    return dict(S=np.zeros((len(CH_NAMES), nt), complex), P=np.zeros((len(CH_NAMES), nt)),
-                n=np.zeros(len(CH_NAMES), int))
+    return dict(S=np.zeros((len(CH_NAMES), nt), complex), Z=np.zeros((len(CH_NAMES), nt), complex),
+                P=np.zeros((len(CH_NAMES), nt)), n=np.zeros(len(CH_NAMES), int))
 
 
 def accumulate(acc, Z, ok, chs):
@@ -183,6 +185,7 @@ def accumulate(acc, Z, ok, chs):
         if len(z) == 0:
             continue
         acc['S'][k] += (z / np.abs(z)).sum(0)
+        acc['Z'][k] += z.sum(0)
         acc['P'][k] += (np.abs(z) ** 2).sum(0)
         acc['n'][k] += len(z)
 
@@ -286,6 +289,10 @@ def subj_measure(key, kind):
                 continue
             if kind == 'ppc':
                 out[i, k] = (np.abs(a['S'][k]) ** 2 - n) / (n * (n - 1))
+            elif kind == 'induced':   # mean |z - mean z|², x n/(n-1): power left after removing the evoked wave
+                out[i, k] = 10 * np.log10((n * a['P'][k] - np.abs(a['Z'][k]) ** 2) / (n * (n - 1)))
+            elif kind == 'evoked_frac':   # unbiased evoked power (|mean z|² minus its noise floor) / total, %
+                out[i, k] = 100 * (np.abs(a['Z'][k]) ** 2 - a['P'][k]) / ((n - 1) * a['P'][k])
             else:
                 out[i, k] = 10 * np.log10(a['P'][k] / n)
     return out
@@ -1370,3 +1377,129 @@ for meas in ['power', 'ppc', 'phase']:
     for suffix, evs in FIG7_GROUPS.items():
         group_vtc_figure(meas, [e for e in evs if e in IMG_EVENTS], suffix)
 print('saved fig7_group_vtc_*.png')
+
+
+
+# %% [markdown]
+# ## 14. Analysis 8: theta power with the evoked response removed
+# Phase locking (PPC) cannot tell whether an event resets ongoing theta or adds an evoked wave (ERP: CRN / ERN /
+# motor potential) on top of it (Yeung et al. 2007). Check: per subject, event and channel, subtract the average
+# evoked response from every trial, then take power. Filtering and the Hilbert transform are linear, so this is the
+# trial's analytic theta z_j(t) minus the subject's mean analytic theta m(t) = mean_j z_j(t) (all clean trials of the
+# event, pooled over runs; zone analyses subtract each zone's own mean). Because z comes from the filtered continuous
+# run, m is the evoked response over the filter's whole span, not just the epoch.
+# * induced power = mean_j |z_j − m|² · n / (n − 1) (the factor removes the 1/n shrinkage from subtracting a mean
+#   that includes the trial itself), in dB re 1 µV²;
+# * evoked fraction = unbiased evoked power / total power, % (|m|² minus its noise floor mean|z|²/n; 0 = no evoked
+#   theta, can dip below 0 by chance).
+# Tests across subjects (cluster permutation over time, corrected over time only, plus a `STAT_WIN` t-test):
+# * *time-locked modulation*: power minus its own mean over the epoch, vs 0 (two-sided), for total and induced power.
+#   A modulation that survives in induced power is not only the evoked wave;
+# * *event contrasts* (`CONTRASTS`) and *zone* out − in (city_correct) on induced power, as analyses 2 and 4.
+# Caveat: in gradCPT a new image starts every 0.8 s, so an epoch's mean includes the neighbouring trials; the
+# modulation test asks whether power is higher at some times than others, not against a resting baseline.
+# Outputs: `fig8_induced_power.png`, `fig8b_evoked_fraction.png`, `a8_induced_clusters.csv`,
+# `a8_induced_window_tests.csv`.
+
+# %%
+IND = {e: subj_measure(e, 'induced') for e in EVENTS}
+EVF = {e: subj_measure(e, 'evoked_frac') for e in EVENTS}
+ZIND = {z: subj_measure(f'zone_{z}', 'induced') for z in ['in', 'out']}
+
+clu8, win8, mod8, con8 = [], [], {}, {}
+for e, (_, lock) in EVENTS.items():
+    for k, ch in enumerate(CH_NAMES):
+        for meas, X in [('total', POW[e][:, k]), ('induced', IND[e][:, k])]:
+            M = X - X.mean(-1, keepdims=True)
+            r = cluster_test(M, tail=0)
+            mod8[e, meas, ch] = r
+            clu8 += cluster_rows(r, measure=f'{meas}_dB', test=f'{e}: modulation (minus epoch mean)', channel=ch)
+            win8.append(dict(measure=f'{meas}_dB', test=f'{e}: window minus epoch mean', channel=ch,
+                             window_s=STAT_WIN[lock], **paired(win_mean(M, lock))))
+        win8.append(dict(measure='evoked_%', test=f'{e}: evoked fraction', channel=ch, window_s=STAT_WIN[lock],
+                         **paired(win_mean(EVF[e][:, k], lock))))
+for a, b in CONTRASTS:
+    lock = EVENTS[a][1]
+    for k, ch in enumerate(CH_NAMES):
+        D = IND[a][:, k] - IND[b][:, k]
+        r = cluster_test(D, tail=0)
+        con8[a, b, ch] = r
+        clu8 += cluster_rows(r, measure='induced_dB', test=f'{a} - {b}', channel=ch)
+        win8.append(dict(measure='induced_dB', test=f'{a} - {b}', channel=ch, window_s=STAT_WIN[lock],
+                         **paired(win_mean(D, lock))))
+for k, ch in enumerate(CH_NAMES):
+    D = ZIND['out'][:, k] - ZIND['in'][:, k]
+    r = cluster_test(D, tail=0)
+    clu8 += cluster_rows(r, measure='induced_dB', test='out - in (city_correct)', channel=ch)
+    win8.append(dict(measure='induced_dB', test='out - in (city_correct)', channel=ch, window_s=STAT_WIN['stim'],
+                     **paired(win_mean(D, 'stim'))))
+clu8, win8 = pd.DataFrame(clu8), pd.DataFrame(win8)
+clu8.to_csv(os.path.join(OUT_DIR, 'a8_induced_clusters.csv'), index=False)
+win8.to_csv(os.path.join(OUT_DIR, 'a8_induced_window_tests.csv'), index=False)
+print(clu8[clu8.p_cluster < 0.05].round(3).to_string(index=False))
+print(win8.round(3).to_string(index=False))
+
+
+# %%
+def induced_figure():
+    fig, axes = plt.subplots(len(CH_NAMES), 2, figsize=(12, 3.4 * len(CH_NAMES)))
+    for k, ch in enumerate(CH_NAMES):
+        for j, lock in enumerate(['stim', 'resp']):
+            ax = axes[k, j]
+            evs = [e for e in EVENTS if EVENTS[e][1] == lock]
+            for e in evs:
+                m, se, n = mean_sem(IND[e][:, k])
+                ax.fill_between(T_MS, m - se, m + se, color=COL[e], alpha=0.2, lw=0)
+                ax.plot(T_MS, m, color=COL[e], label=f'{EVENTS[e][0]}, evoked removed (n = {n})')
+                ax.plot(T_MS, np.nanmean(POW[e][:, k], 0), color=COL[e], lw=1, ls='--')
+            ax.axvline(0, color=INK2, lw=0.8)
+            if lock == 'stim':
+                for s in (-SOA * 1e3, SOA * 1e3):
+                    ax.axvline(s, color=INK2, lw=0.6, ls=':')
+            bars = [(f'{short(e)} mod.', COL[e], sig_masks(mod8[e, 'induced', ch])) for e in evs]
+            bars += [(f'{short(a)} − {short(b)}', INK2, sig_masks(con8[a, b, ch])) for a, b in CONTRASTS
+                     if a in evs]
+            add_cluster_bars(ax, bars)
+            ax.set_title(f"{ch.upper()} · {'stimulus' if lock == 'stim' else 'response'}-locked")
+            ax.set_ylabel('power (dB re 1 µV²)')
+            if k == len(CH_NAMES) - 1:
+                ax.set_xlabel(f"time from {'onset' if lock == 'stim' else 'button press'} (ms)")
+            if k == 0:
+                ax.legend(frameon=False, fontsize=7.5, loc='upper right')
+    fig.suptitle(f'Theta ({band_tag}) power with each subject’s evoked response removed (solid) vs total (dashed)',
+                 x=0.06, ha='left', fontsize=12, fontweight='bold', color=INK)
+    fig.text(0.06, 0.005, 'Solid: induced power ±1 SEM across subjects; dashed: total power (analysis 2). Bars: '
+             '"mod." = induced power differs from its own epoch mean (time-locked modulation); "a − b" = event '
+             f'contrast on induced power. Cluster permutation p < 0.05, {N_PERM} permutations, corrected over time '
+             'only.', fontsize=8, color=INK2, wrap=True)
+    fig.tight_layout(rect=(0.03, 0.02, 1, 0.97))
+    fig.savefig(os.path.join(OUT_DIR, 'fig8_induced_power.png'), dpi=150, bbox_inches='tight', facecolor='white')
+    plt.close(fig)
+
+    fig, axes = plt.subplots(len(CH_NAMES), 2, figsize=(12, 2.6 * len(CH_NAMES)), sharey=True)
+    for k, ch in enumerate(CH_NAMES):
+        for j, lock in enumerate(['stim', 'resp']):
+            ax = axes[k, j]
+            for e in [e for e in EVENTS if EVENTS[e][1] == lock]:
+                m, se, n = mean_sem(EVF[e][:, k])
+                ax.fill_between(T_MS, m - se, m + se, color=COL[e], alpha=0.2, lw=0)
+                ax.plot(T_MS, m, color=COL[e], label=f'{EVENTS[e][0]} (n = {n})')
+            ax.axvline(0, color=INK2, lw=0.8); ax.axhline(0, color=INK2, lw=0.8)
+            ax.set_title(f"{ch.upper()} · {'stimulus' if lock == 'stim' else 'response'}-locked")
+            ax.set_ylabel('evoked / total (%)')
+            if k == len(CH_NAMES) - 1:
+                ax.set_xlabel(f"time from {'onset' if lock == 'stim' else 'button press'} (ms)")
+            if k == 0:
+                ax.legend(frameon=False, fontsize=7.5, loc='upper right')
+    fig.suptitle(f'Share of theta ({band_tag}) power that is the evoked response', x=0.06, ha='left', fontsize=12,
+                 fontweight='bold', color=INK)
+    fig.text(0.06, 0.005, 'Unbiased evoked power (|mean analytic signal|² minus its noise floor) / total power, per '
+             'subject; mean ±1 SEM across subjects. 0 = no evoked theta.', fontsize=8, color=INK2)
+    fig.tight_layout(rect=(0.03, 0.015, 1, 0.97))
+    fig.savefig(os.path.join(OUT_DIR, 'fig8b_evoked_fraction.png'), dpi=150, bbox_inches='tight',
+                facecolor='white')
+    plt.close(fig)
+
+
+induced_figure()
+print('saved fig8_induced_power.png, fig8b_evoked_fraction.png')
