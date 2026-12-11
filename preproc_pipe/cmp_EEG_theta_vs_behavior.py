@@ -114,6 +114,10 @@ PHASE_IMGS = ['phase', 'ppc']  # analysis 5 phase kinds: 'phase' = circular mean
 RT_OVERLAY = [('city_correct', 'phase'), ('mnt_incorrect', 'phase')]  # analysis 5: (event, kind) images also saved with each trial's RT drawn
                                # on its row (+ RT smoothed with the same Gaussian), as <...>_<kind>_RT.png
 MAKE_TRIAL_IMAGES = True       # analysis 5: False skips the per-subject PNGs (most of the run time)
+ALLRUN_IMGS = True             # analysis 5: also save each image with all runs pooled into one panel per channel
+                               # (trials of all runs sorted together by SORT_BY), as <...>_allruns.png
+COMPARE_IMGS = [('resp_city_correct', 'resp_mnt_incorrect')]  # analysis 5: event pairs drawn as rows of one
+                               # figure per subject (all runs pooled; kinds `PHASE_IMGS`), in fig5_trial_images/compare/
 IMG_DECIM = 5                  # analysis 5: keep every n-th sample (500 -> 100 Hz; the envelope is < 7 Hz)
 
 EVENTS = {  # name: (condition, lock)
@@ -815,7 +819,19 @@ def run_rt(subject, run, trial_idx):
     return ev.reaction_time.values[trial_idx]
 
 
-def plot_trial_images(event, kind, rt=False):
+def concat_runs(data):
+    """Pool each subject's runs into one pseudo-run 'all' (trials keep their own RT and run number)."""
+    out = {}
+    for s in sorted({s for s, _ in data}):
+        parts = [(r, data[s, r]) for r in sorted(r for ss, r in data if ss == s)]
+        out[s, 'all'] = {k: np.concatenate([d[k] for _, d in parts], axis=1 if k in ('P', 'PH') else 0)
+                         for k in ('P', 'PH', 'sort', 'zone')}
+        out[s, 'all']['rt'] = np.concatenate([run_rt(s, r, d['trial_idx']) for r, d in parts])
+        out[s, 'all']['run'] = np.concatenate([np.full(len(d['sort']), r) for r, d in parts])
+    return out
+
+
+def plot_trial_images(event, kind, rt=False, allruns=False):
     lock = EVENTS[event][1]
     L = SMOOTH_L_EVENT.get(event, SMOOTH_L)
     key = 'PH' if kind in PHASE_IMGS else 'P'
@@ -825,7 +841,8 @@ def plot_trial_images(event, kind, rt=False):
     what = {'phase': 'phase (circular mean)', 'ppc': 'local phase consistency (PPC)'}.get(kind, 'power')
     out_dir = os.path.join(IMG_DIR, event)
     os.makedirs(out_dir, exist_ok=True)
-    data = TRIALS[event]
+    data = concat_runs(TRIALS[event]) if allruns else TRIALS[event]
+    run_lab = lambda r: 'all runs' if r == 'all' else f'run {r}'
     for subject in sorted({s for s, _ in data}):
         run_ids = sorted(r for s, r in data if s == subject)
         n_r = len(run_ids)
@@ -847,7 +864,8 @@ def plot_trial_images(event, kind, rt=False):
                     if img is not None:
                         imgs[r] = img
                         if rt:
-                            rts[r] = run_rt(subject, r, d['trial_idx'][good][o]) * 1e3 * (1 if lock == 'stim' else -1)
+                            rt_r = d['rt'][good][o] if 'rt' in d else run_rt(subject, r, d['trial_idx'][good][o])
+                            rts[r] = rt_r * 1e3 * (1 if lock == 'stim' else -1)
             allp = np.concatenate([v.ravel() for v in imgs.values()]) if imgs else np.array([0., 1.])
             if kind == 'phase':
                 vmin, vmax, cmap = -np.pi, np.pi, TWILIGHT
@@ -860,11 +878,12 @@ def plot_trial_images(event, kind, rt=False):
                 ax = axes[i, k]
                 ax.grid(False)
                 if r not in imgs:
-                    ax.text(0.5, 0.5, 'channel removed\nin this run' if n_ok[r] == 0 else
+                    ax.text(0.5, 0.5, 'no trials of this event\nin this run' if len(data[subject, r]['sort']) == 0 else
+                            'channel removed\nin this run' if n_ok[r] == 0 else
                             f'too few clean trials\n(n = {n_ok[r]})' if n_ok[r] < max(L, MIN_IMG_TRIALS) else
                             'no whole-run reference\n(< 50 % clean)', transform=ax.transAxes, ha='center',
                             va='center', color=INK2)
-                    ax.set_title(f'run {r} · {ch.upper()}'); ax.set_xticks([]); ax.set_yticks([])
+                    ax.set_title(f'{run_lab(r)} · {ch.upper()}'); ax.set_xticks([]); ax.set_yticks([])
                     ax.spines[['left', 'bottom']].set_visible(False)
                     continue
                 P = imgs[r]
@@ -880,7 +899,7 @@ def plot_trial_images(event, kind, rt=False):
                     all_rt = np.concatenate([v for v in rts.values()])  # same x range in every panel
                     ax.set_xlim(min(T_IMG[0], all_rt.min() - 20), max(T_IMG[-1], all_rt.max() + 20))
                     ax.axvline(T_IMG[-1] if lock == 'stim' else T_IMG[0], color=INK2, lw=0.6, ls=':')
-                ax.set_title(f'run {r} · {ch.upper()} (n = {len(P)})')
+                ax.set_title(f'{run_lab(r)} · {ch.upper()} (n = {len(P)})')
                 if k == 0:
                     ax.set_ylabel(f'trials, {SORT_BY} low → high')
                 if i == n_r - 1:
@@ -907,21 +926,114 @@ def plot_trial_images(event, kind, rt=False):
         ev_txt = {'resp_city_correct': 'city_correct trials, response-locked',
                   'resp_mnt_incorrect': 'mnt_incorrect trials, response-locked'}.get(event, f'{event} trials')
         fig.suptitle(f'{subject} · theta ({band_tag}) {what}, {ev_txt}, sorted by {SORT_BY}'
-                     + (f' (Gaussian, {L}-trial window)' if L > 1 else '')
+                     + (f' (Gaussian, {L}-trial window)' if L > 1 else '') + (', all runs pooled' if allruns else '')
                      + ('\nwhite dots = each trial\'s ' + ('button press (RT)' if lock == 'stim' else 'stimulus onset (−RT)')
                         + '; black line = the same, smoothed like the rows' if rt else ''),
                      x=0.1, ha='left', y=1 - 0.2 / H, fontsize=12, fontweight='bold', color=INK)
-        fig.savefig(os.path.join(out_dir, f'{subject}_{event}_theta_by_{SORT_BY}_{kind}{"_RT" if rt else ""}.png'),
+        fig.savefig(os.path.join(out_dir, f'{subject}_{event}_theta_by_{SORT_BY}_{kind}{"_RT" if rt else ""}{"_allruns" if allruns else ""}.png'),
                     dpi=120,
                     bbox_inches='tight', facecolor='white')
         plt.close(fig)
 
 
-for event in IMG_EVENTS if MAKE_TRIAL_IMAGES else []:
-    for kind in IMG_REFS + PHASE_IMGS:
-        plot_trial_images(event, kind)
-for event, kind in RT_OVERLAY if MAKE_TRIAL_IMAGES else []:
-    plot_trial_images(event, kind, rt=True)
+def plot_event_comparison(events, kind):
+    """One figure per subject: rows = `events` (all runs pooled, each smoothed with its own L), columns = channels."""
+    lock = EVENTS[events[0]][1]
+    datas = {e: concat_runs(TRIALS[e]) for e in events}
+    out_dir = os.path.join(IMG_DIR, 'compare')
+    os.makedirs(out_dir, exist_ok=True)
+    ev_lab = lambda e: e.replace('resp_', '') + (', press-locked' if EVENTS[e][1] == 'resp' else ', onset-locked')
+    for subject in sorted(set.intersection(*[{s for s, _ in datas[e]} for e in events])):
+        n_e = len(events)
+        H = 4.6 * n_e + 1.0
+        fig = plt.figure(figsize=(3.2 * len(CH_NAMES) + 2.2, H))
+        gs = fig.add_gridspec(2 * n_e, len(CH_NAMES) + 2, width_ratios=[1] * len(CH_NAMES) + [0.35, 0.05],
+                              height_ratios=[1, 0.32] * n_e, top=1 - 1.0 / H, hspace=0.5, wspace=0.25)
+        for i, e in enumerate(events):
+            d, L = datas[e][subject, 'all'], SMOOTH_L_EVENT.get(e, SMOOTH_L)
+            imgs, ppc_all = {}, {}
+            for k, ch in enumerate(CH_NAMES):
+                good = np.isfinite(d['PH'][k]).all(1)
+                for g, m in (('all', good), ('in', good & (d['zone'] == 'in')), ('out', good & (d['zone'] == 'out'))):
+                    n = int(m.sum())  # PPC over the subject's clean trials of this event (unbiased), by zone
+                    if n >= 2:
+                        ppc_all.setdefault(k, {})[g] = (np.abs(np.exp(1j * d['PH'][k][m]).sum(0)) ** 2 - n) \
+                            / (n * (n - 1)), n
+                if good.sum() >= max(L, MIN_IMG_TRIALS):
+                    o = np.argsort(d['sort'][good], kind='stable')
+                    imgs[k] = make_image(d['PH'][k][good][o], kind, subject, 'all', ch, L)
+            if kind == 'phase':
+                vmin, vmax, cmap = -np.pi, np.pi, TWILIGHT
+            else:
+                vmax = np.percentile(np.abs(np.concatenate([v.ravel() for v in imgs.values()])), 98) if imgs else 1
+                vmin, cmap = -vmax, DIV
+            im = None
+            for k, ch in enumerate(CH_NAMES):
+                ax = fig.add_subplot(gs[2 * i, k])
+                ax.grid(False)
+                if k in ppc_all:
+                    axr = fig.add_subplot(gs[2 * i + 1, k])
+                    for g, (col, lw, ls) in {'in': (C_IN, 1.4, '-'), 'out': (C_OUT, 1.4, '-'),
+                                             'all': (INK, 1.1, '--')}.items():
+                        if g in ppc_all[k]:
+                            v, n = ppc_all[k][g]
+                            axr.plot(T_IMG, v, color=col, lw=lw, ls=ls,
+                                     label={'in': 'in the zone', 'out': 'out of the zone', 'all': 'all'}[g]
+                                     + f' (n = {n})')
+                    axr.legend(frameon=False, fontsize=6, loc='upper left', handlelength=1.2, borderaxespad=0.1)
+                    axr.axhline(0, color=INK2, lw=0.8); axr.axvline(0, color=INK2, lw=0.8)
+                    axr.set_xlim(T_IMG[0], T_IMG[-1]); axr.tick_params(labelsize=7)
+                    axr.set_xlabel('time from onset (ms)' if lock == 'stim' else 'time from button press (ms)',
+                                   fontsize=8)
+                    if k == 0:
+                        axr.set_ylabel('PPC', fontsize=8)
+                if k not in imgs:
+                    ax.text(0.5, 0.5, 'too few clean trials', transform=ax.transAxes, ha='center', va='center',
+                            color=INK2)
+                    ax.set_xticks([]); ax.set_yticks([]); ax.spines[['left', 'bottom']].set_visible(False)
+                    ax.set_title(ch.upper(), fontsize=9.5)
+                    continue
+                P = imgs[k]
+                im = ax.imshow(P, aspect='auto', origin='lower', cmap=cmap, vmin=vmin, vmax=vmax,
+                               extent=(T_IMG[0], T_IMG[-1], 0.5, len(P) + 0.5), interpolation='nearest')
+                ax.axvline(0, color=INK, lw=0.8)
+                ax.axhline(len(P) / 2 + 0.5, color=INK, lw=0.8, ls='--')
+                ax.set_title(f'{ch.upper()} (n = {len(P)}, L = {L})', fontsize=9.5)
+                ax.set_xticklabels([])
+                if k == 0:
+                    ax.set_ylabel(f'{ev_lab(e)}\ntrials, {SORT_BY} low → high', fontsize=9)
+            ax = fig.add_subplot(gs[2 * i, len(CH_NAMES)])
+            v = np.sort(d['sort'])
+            ax.plot(v, np.arange(1, len(v) + 1), color=INK, lw=1.5)
+            ax.set_ylim(0.5, len(v) + 0.5); ax.set_yticklabels([]); ax.set_title(SORT_BY, fontsize=9)
+            cax = fig.add_subplot(gs[2 * i, -1])
+            if im is None:
+                cax.axis('off')
+                continue
+            cb = fig.colorbar(im, cax=cax)
+            cb.outline.set_visible(False)
+            cb.set_label('phase (rad)' if kind == 'phase' else 'local PPC', fontsize=8)
+            if kind == 'phase':
+                cb.set_ticks([-np.pi, 0, np.pi]); cb.set_ticklabels(['−π', '0', 'π'])
+        what = {'phase': 'phase (circular mean)', 'ppc': 'local phase consistency (PPC)'}[kind]
+        fig.suptitle(f'{subject} · theta ({band_tag}) {what}, sorted by {SORT_BY}, all runs pooled '
+                     f'(Gaussian window of L trials per event)\ntraces = PPC over the event\'s trials in the zone, out of the zone '
+                     f'and all (0 = chance; y scales differ by row)', x=0.08, ha='left', y=1 - 0.2 / H, fontsize=12,
+                     fontweight='bold', color=INK)
+        fig.savefig(os.path.join(out_dir, f'{subject}_{"_vs_".join(events)}_theta_by_{SORT_BY}_{kind}_allruns.png'),
+                    dpi=120, bbox_inches='tight', facecolor='white')
+        plt.close(fig)
+
+
+for allruns in ([False, True] if ALLRUN_IMGS else [False]) if MAKE_TRIAL_IMAGES else []:
+    for event in IMG_EVENTS:
+        for kind in IMG_REFS + PHASE_IMGS:
+            plot_trial_images(event, kind, allruns=allruns)
+    for event, kind in RT_OVERLAY:
+        plot_trial_images(event, kind, rt=True, allruns=allruns)
+for events in COMPARE_IMGS if MAKE_TRIAL_IMAGES else []:
+    for kind in PHASE_IMGS:
+        plot_event_comparison(list(events), kind)
 print('saved trial images to', IMG_DIR)
 
 
