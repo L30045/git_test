@@ -34,7 +34,8 @@
 # 4. *Zone, city_correct trials.* Zone = `VTC_smoothed` above (out) / at or below (in) the run median over all
 #    trials (Esterman et al. 2013, as `EEG_zone_table_comparison.py`). Power time course in vs out; paired cluster
 #    permutation on out - in and a paired t-test of the `STAT_WIN` mean.
-# 5. *Single-trial images.* Per subject, run and event (city_correct, mnt_correct, response-locked city_correct),
+# 5. *Single-trial images.* Per subject, run and event (city_correct, mnt_correct, mnt_incorrect; city_correct and
+#    mnt_incorrect also response-locked),
 #    theta power and phase of every clean trial stacked as rows, sorted by `VTC_smoothed` and smoothed across rows
 #    with the VTC Gaussian, one panel per channel (`fig5_trial_images/<event>/`; details in section 10).
 # 6. *Phase locking in vs out of the zone.* PPC per subject from in-zone, out-of-zone and all trials of each image
@@ -92,13 +93,16 @@ CLUSTER_ALPHA = 0.05           # cluster-forming threshold (t-test p)
 SEED = 0
 FORCE = False                  # True: recompute the subject-level cache
 SORT_BY = 'VTC_smoothed'       # analysis 5: events.tsv column the trials are sorted by (or 'VTC')
-IMG_EVENTS = ['city_correct', 'mnt_correct', 'resp_city_correct']  # analysis 5: events (keys of EVENTS) to image
+IMG_EVENTS = ['city_correct', 'mnt_correct', 'resp_city_correct', 'mnt_incorrect', 'resp_mnt_incorrect']
+                               # analysis 5-7: events (keys of EVENTS) to image
 SMOOTH_L = 20                  # analysis 5: Gaussian window (trials) over sorted rows, the same window that makes
                                # VTC_smoothed (utils.smoothing_VTC_gaussian_array, L=20 -> sigma 3.8, radius 10);
                                # 0 = no smoothing
-SMOOTH_L_EVENT = {'mnt_correct': 5}  # analysis 5: per-event override (only ~32 mnt_correct trials per run)
+SMOOTH_L_EVENT = {'mnt_correct': 5, 'mnt_incorrect': 5, 'resp_mnt_incorrect': 5}  # analysis 5: per-event override
+                               # (only ~32 mnt_correct and ~12 mnt_incorrect trials per run)
 MIN_IMG_TRIALS = 10            # analysis 5: clean trials a panel needs
-N_VTC_BINS = {'mnt_correct': 5}  # analysis 7: VTC_smoothed quantile bins per run (default N_VTC_BINS_DEFAULT)
+N_VTC_BINS = {'mnt_correct': 5, 'mnt_incorrect': 3, 'resp_mnt_incorrect': 3}  # analysis 7: VTC_smoothed quantile
+                               # bins per run (default N_VTC_BINS_DEFAULT; ~35 commission errors per subject)
 N_VTC_BINS_DEFAULT = 10
 MIN_BIN_TRIALS = 5             # analysis 7: clean trials per subject and bin (pooled over runs)
 IMG_REFS = ['median', 'abs']   # analysis 5 power kinds: 'median' = dB re the median power of the run's clean epochs
@@ -107,8 +111,9 @@ IMG_REFS = ['median', 'abs']   # analysis 5 power kinds: 'median' = dB re the me
                                # run's trials at each time point; 'abs' = dB re 1 µV²
 PHASE_IMGS = ['phase', 'ppc']  # analysis 5 phase kinds: 'phase' = circular mean phase over the smoothing window;
                                # 'ppc' = local pairwise phase consistency over the same Gaussian window (0 = chance)
-RT_OVERLAY = [('city_correct', 'phase')]  # analysis 5: (event, kind) images also saved with each trial's RT drawn
+RT_OVERLAY = [('city_correct', 'phase'), ('mnt_incorrect', 'phase')]  # analysis 5: (event, kind) images also saved with each trial's RT drawn
                                # on its row (+ RT smoothed with the same Gaussian), as <...>_<kind>_RT.png
+MAKE_TRIAL_IMAGES = True       # analysis 5: False skips the per-subject PNGs (most of the run time)
 IMG_DECIM = 5                  # analysis 5: keep every n-th sample (500 -> 100 Hz; the envelope is < 7 Hz)
 
 EVENTS = {  # name: (condition, lock)
@@ -668,10 +673,10 @@ print('saved to', OUT_DIR)
 # smoothed across sorted rows with the Gaussian kernel that smooths the VTC (utils.smoothing_VTC_gaussian_array:
 # window L trials, sigma = (L - 1) / 5, radius = ceil((L - 1) / 2)). L = `SMOOTH_L` (20, as VTC_smoothed) unless
 # `SMOOTH_L_EVENT` overrides it: mnt_correct has only ~32 trials per run (17-48), and 20 trials of the VTC window
-# span ~2 mountain trials of task time, so mountains use L = 5. Panels with fewer than max(L, `MIN_IMG_TRIALS`) clean
+# span ~2 mountain trials of task time, so mountains (and mnt_incorrect, ~12 per run) use L = 5. Panels with fewer than max(L, `MIN_IMG_TRIALS`) clean
 # trials are left empty.
-# Events: city_correct and mnt_correct are locked to stimulus onset; resp_city_correct is the city_correct trials
-# locked to the button press (onset + RT).
+# Events: city_correct, mnt_correct and mnt_incorrect are locked to stimulus onset; resp_city_correct and
+# resp_mnt_incorrect are the same trials locked to the button press (onset + RT).
 #
 # Power kinds (`IMG_REFS`):
 # * 'median' (default): 10·log10(P(trial, t) / P_med), P_med = median instantaneous power over all clean epochs of
@@ -899,7 +904,8 @@ def plot_trial_images(event, kind, rt=False):
             ax.set_yticklabels([])
             if i == n_r - 1:
                 ax.set_xlabel(SORT_BY)
-        ev_txt = {'resp_city_correct': 'city_correct trials, response-locked'}.get(event, f'{event} trials')
+        ev_txt = {'resp_city_correct': 'city_correct trials, response-locked',
+                  'resp_mnt_incorrect': 'mnt_incorrect trials, response-locked'}.get(event, f'{event} trials')
         fig.suptitle(f'{subject} · theta ({band_tag}) {what}, {ev_txt}, sorted by {SORT_BY}'
                      + (f' (Gaussian, {L}-trial window)' if L > 1 else '')
                      + ('\nwhite dots = each trial\'s ' + ('button press (RT)' if lock == 'stim' else 'stimulus onset (−RT)')
@@ -911,10 +917,10 @@ def plot_trial_images(event, kind, rt=False):
         plt.close(fig)
 
 
-for event in IMG_EVENTS:
+for event in IMG_EVENTS if MAKE_TRIAL_IMAGES else []:
     for kind in IMG_REFS + PHASE_IMGS:
         plot_trial_images(event, kind)
-for event, kind in RT_OVERLAY:
+for event, kind in RT_OVERLAY if MAKE_TRIAL_IMAGES else []:
     plot_trial_images(event, kind, rt=True)
 print('saved trial images to', IMG_DIR)
 
@@ -922,7 +928,8 @@ print('saved trial images to', IMG_DIR)
 
 # %% [markdown]
 # ## 11. Analysis 6: theta phase locking (PPC) in vs out of the zone
-# For each image event (`IMG_EVENTS`: onset-locked city_correct and mnt_correct, response-locked city_correct),
+# For each image event (`IMG_EVENTS`: onset-locked city_correct, mnt_correct and mnt_incorrect, response-locked
+# city_correct and mnt_incorrect),
 # per subject and channel, PPC(t) = (|Σ e^{iφ}|² − N) / (N(N − 1)) over the clean trials (pooled over runs) of
 # * in: trials in the zone (`VTC_smoothed` ≤ run median over all trials, as analysis 4),
 # * out: trials out of the zone,
@@ -994,7 +1001,8 @@ for j, e in enumerate(IMG_EVENTS):
             for t_ in (-SOA * 1e3, SOA * 1e3):
                 ax.axvline(t_, color=INK2, lw=0.6, ls=':')
         add_cluster_bars(ax, [('out − in', INK, sig_masks(zclu[e, ch]))], times_ms=T_IMG)
-        ev_txt = {'resp_city_correct': 'city_correct, response-locked'}.get(e, e)
+        ev_txt = {'resp_city_correct': 'city_correct, response-locked',
+                  'resp_mnt_incorrect': 'mnt_incorrect, response-locked'}.get(e, e)
         ax.set_title(f'{ch.upper()} · {ev_txt}')
         if j == 0:
             ax.set_ylabel('PPC')
@@ -1069,7 +1077,8 @@ print(pd.DataFrame(filt_rows).to_string(index=False))
 # ## 13. Analysis 7: group-level images of theta power, PPC and phase by VTC_smoothed bin
 # Analysis 5 sorted single trials within one subject and run; here the same question at group level. Single trials
 # cannot be stacked across subjects, so within each run the clean trials of an event (per channel) are split into
-# `VTC_smoothed` quantile bins (`N_VTC_BINS`: 10, 5 for mnt_correct with ~32 trials per run), bin 1 = lowest VTC
+# `VTC_smoothed` quantile bins (`N_VTC_BINS`: 10; 5 for mnt_correct with ~32 trials per run; 3 for mnt_incorrect
+# with ~12 per run), bin 1 = lowest VTC
 # (in the zone). Per subject, trials of a bin are pooled over runs and summarised per time point:
 # * power: mean of 10·log10 power minus the run's median over that event's clean epochs (as analysis 5 'median'),
 # * PPC: unbiased pairwise phase consistency of the bin's trials,
@@ -1080,7 +1089,7 @@ print(pd.DataFrame(filt_rows).to_string(index=False))
 # Trend test: per subject and time point, Spearman r between bin number and the bin values (power or PPC), Fisher z,
 # one-sample cluster permutation over time across subjects (two-sided; corrected over time only). The trace under
 # each image is the across-subject mean r ± SEM with significant clusters.
-# Outputs: `fig7_group_vtc_<power|ppc|phase>.png`, `a7_group_vtc_clusters.csv`, `a7_group_vtc_window_tests.csv`.
+# Outputs: `fig7_group_vtc_<power|ppc|phase>[_mnt_incorrect].png` (events split by `FIG7_GROUPS`), `a7_group_vtc_clusters.csv`, `a7_group_vtc_window_tests.csv`.
 
 # %%
 def vtc_bins(v, nb):
@@ -1161,17 +1170,22 @@ print(win7.round(3).to_string(index=False))
 
 
 # %%
-def group_vtc_figure(meas):
+FIG7_GROUPS = {'': ['city_correct', 'mnt_correct', 'resp_city_correct'],  # file suffix -> events (rows)
+               '_mnt_incorrect': ['mnt_incorrect', 'resp_mnt_incorrect']}
+
+
+def group_vtc_figure(meas, events, suffix=''):
     ev_txt = {'resp_city_correct': 'city_correct, press-locked', 'city_correct': 'city_correct, onset-locked',
-              'mnt_correct': 'mnt_correct, onset-locked'}
+              'mnt_correct': 'mnt_correct, onset-locked', 'mnt_incorrect': 'mnt_incorrect, onset-locked',
+              'resp_mnt_incorrect': 'mnt_incorrect, press-locked'}
     with_trend = meas in ('power', 'ppc')
-    hr = len(IMG_EVENTS) * (1.38 if with_trend else 1)
-    n_rows = len(IMG_EVENTS) * (2 if with_trend else 1)
+    hr = len(events) * (1.38 if with_trend else 1)
+    n_rows = len(events) * (2 if with_trend else 1)
     fig = plt.figure(figsize=(17, 3.0 * hr + 1.0))
-    gs = fig.add_gridspec(n_rows, len(CH_NAMES) + 1, height_ratios=([1, 0.38] if with_trend else [1]) * len(IMG_EVENTS),
+    gs = fig.add_gridspec(n_rows, len(CH_NAMES) + 1, height_ratios=([1, 0.38] if with_trend else [1]) * len(events),
                           width_ratios=[1] * len(CH_NAMES) + [0.05], hspace=0.55, wspace=0.22,
                           top=1 - 0.9 / (3.0 * hr + 1.0), bottom=0.7 / (3.0 * hr + 1.0))
-    for ei, e in enumerate(IMG_EVENTS):
+    for ei, e in enumerate(events):
         G, lock = GROUP[e], EVENTS[e][1]
         nb = G['nb']
         row = ei * (2 if with_trend else 1)
@@ -1233,13 +1247,14 @@ def group_vtc_figure(meas):
     note = ('Bins = VTC_smoothed quantiles within each run (low = in the zone); mean across subjects. '
             + ('Trace: Spearman r between bin and value at each time, mean ± SEM across subjects; bar = significant '
                'cluster (p < 0.05, corrected over time only).' if with_trend else
-               'Line = mean RT of each bin (at −RT for the press-locked event; none for mnt_correct).'))
+               'Line = mean RT of each bin (at −RT for press-locked events; none for mnt_correct).'))
     fig.text(0.06, 0.003, note, fontsize=8.5, color=INK2)
-    fig.savefig(os.path.join(OUT_DIR, f'fig7_group_vtc_{meas}.png'), dpi=150, bbox_inches='tight',
+    fig.savefig(os.path.join(OUT_DIR, f'fig7_group_vtc_{meas}{suffix}.png'), dpi=150, bbox_inches='tight',
                 facecolor='white')
     plt.close(fig)
 
 
 for meas in ['power', 'ppc', 'phase']:
-    group_vtc_figure(meas)
+    for suffix, evs in FIG7_GROUPS.items():
+        group_vtc_figure(meas, [e for e in evs if e in IMG_EVENTS], suffix)
 print('saved fig7_group_vtc_*.png')
