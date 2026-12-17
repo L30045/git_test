@@ -45,6 +45,8 @@
 #    across bins tested across subjects (section 13).
 # 8. *Evoked removed.* Each subject's average evoked theta (per event and channel) subtracted from every trial before
 #    power is taken (induced power); is the event-related theta more than the evoked wave? (section 14).
+# 9. *Theta vs the P300.* Broadband ERP, band-passed ERP and theta power of mnt_correct vs city_correct, and tests of
+#    whether the mountain theta increase can be explained by the P300 (section 15).
 #
 # **Caveats.** Stimuli come every 0.8 s, so the ±0.8 s window spans the previous and next trial; phase locking
 # before 0 is expected from the stimulus rhythm alone. mnt_incorrect and the response-locked events contain a
@@ -1503,3 +1505,194 @@ def induced_figure():
 
 induced_figure()
 print('saved fig8_induced_power.png, fig8b_evoked_fraction.png')
+
+
+# %%
+def bandpassed_average_figure():
+    """Trial average of the theta band-passed EEG (real part of the mean analytic signal), mean ± SEM across subjects."""
+    BP = {e: np.full((len(SUBJECTS), len(CH_NAMES), len(TIMES)), np.nan) for e in EVENTS}
+    for e in EVENTS:
+        for i, s in enumerate(SUBJECTS):
+            a = ACC[s].get(e)
+            for k in range(len(CH_NAMES)):
+                if a is not None and a['n'][k] >= MIN_TRIALS:
+                    BP[e][i, k] = (a['Z'][k] / a['n'][k]).real
+    with plt.rc_context({'font.size': 12, 'axes.titlesize': 13}):
+        fig, axes = plt.subplots(len(CH_NAMES), 2, figsize=(13, 11), sharex=True, sharey=True)
+        for k, ch in enumerate(CH_NAMES):
+            for j, lock in enumerate(['stim', 'resp']):
+                ax = axes[k, j]
+                for e in [e for e in EVENTS if EVENTS[e][1] == lock]:
+                    m, se, n = mean_sem(BP[e][:, k])
+                    ax.fill_between(T_MS, m - se, m + se, color=COL[e], alpha=0.2, lw=0)
+                    ax.plot(T_MS, m, color=COL[e], label=EVENTS[e][0])
+                    print(f'{ch} {e}: n = {n}, largest |average| {np.abs(m).max():.2f} µV at '
+                          f'{T_MS[np.abs(m).argmax()]:.0f} ms')
+                ax.axvline(0, color=INK2, lw=0.8); ax.axhline(0, color=INK2, lw=0.8)
+                ax.set_title(f"{ch.upper()} · {'image onset' if lock == 'stim' else 'button press'}")
+                if j == 0:
+                    ax.set_ylabel('µV')
+                if k == len(CH_NAMES) - 1:
+                    ax.set_xlabel(f"time from {'image onset' if lock == 'stim' else 'button press'} (ms)")
+        fig.legend(*axes[0, 0].get_legend_handles_labels(), frameon=False, ncol=3, loc='upper left',
+                   bbox_to_anchor=(0.06, 0.965))
+        fig.suptitle(f'Trial average of the band-passed ({band_tag}) EEG', x=0.07, y=0.99, ha='left', fontsize=15,
+                     fontweight='bold', color=INK)
+        fig.text(0.07, 0.008, 'Line: trials averaged within each subject, then across subjects. Shading: ±1 SEM across '
+                 'subjects.', fontsize=11, color=INK2)
+        fig.tight_layout(rect=(0.02, 0.03, 1, 0.94))
+        fig.savefig(os.path.join(OUT_DIR, 'fig8c_bandpassed_average.png'), dpi=150, facecolor='white')
+        plt.close(fig)
+
+
+bandpassed_average_figure()
+
+
+# %% [markdown]
+# ## 15. Analysis 9: is the mountain theta increase the P300?
+# mnt_correct vs city_correct, onset-locked, epochs −0.8 to 1.2 s (the P300 peaks late because images fade in over
+# 0.8 s; from 0.8 s on the next image is fading in). Trial rejection as elsewhere (±0.8 s window).
+# * ERP: broadband average, baseline `P3_BASE`. Band-passed ERP: the same average after the theta filter.
+# * *Share of the increase*: evoked (bias-corrected) mnt − city theta power / total mnt − city theta power, µV², in
+#   `P3_THETA_WIN`: how much of the increase a wave with fixed timing explains.
+# * *Latency*: per subject, peak time of the mnt − city ERP and of the mnt − city theta power.
+# * *Single trials*: P300 amplitude from the < 2.5 Hz EEG (stop band from 3 Hz, so no overlap with theta) vs theta
+#   power, Spearman within subject and condition.
+# * *Jitter*: subtracting an average (analysis 8) misses a wave whose latency varies over trials. Trials are re-aligned
+#   to their own slow-wave peak, and the evoked share of theta power is compared with onset alignment and with shuffled
+#   latencies. Single-trial latencies are noisy, so this is a lower bound.
+# Outputs: `fig9_theta_vs_P300.png`, `a9_theta_vs_P300.csv`.
+
+# %%
+P3_EVENTS = ['city_correct', 'mnt_correct']
+P3_OFFS = np.arange(-400, 601)                     # samples at FS_REF: -0.8 to 1.2 s
+P3_T = P3_OFFS / FS_REF * 1e3
+P3_BASE, P3_AMP_WIN, P3_THETA_WIN, P3_LAT_WIN = (-100, 0), (600, 1000), (400, 800), (500, 1000)   # ms
+
+
+def p3_w(win):
+    return (P3_T >= win[0]) & (P3_T <= win[1])
+
+
+def p3_trials():
+    """{(subject, event, channel): [broadband, analytic theta, slow (< 2.5 Hz)]}, clean trials pooled over runs."""
+    D = {}
+    for f in sorted(glob.glob(os.path.join(data_save_path, 'sub-*', 'preprocessed_EEG_and_events',
+                                           'sub-*_task-gradCPT_run-*_preproc_eeg.fif'))):
+        ev_path = f.replace('_preproc_eeg.fif', '_events.tsv')
+        if not os.path.exists(ev_path):
+            continue
+        ev = pd.read_csv(ev_path, sep='\t')
+        raw = mne.io.read_raw_fif(f, preload=True)
+        assert raw.info['sfreq'] == FS_REF
+        chs = [c for c in CH_NAMES if c in raw.ch_names]
+        x = raw.get_data(picks=chs) * 1e6
+        A = theta_analytic(x, FS_REF)
+        slow = mne.filter.filter_data(x, FS_REF, None, 2.5, h_trans_bandwidth=0.5, verbose=False)
+        cond = label_trials(ev)[0]
+        for e in P3_EVENTS:
+            c = np.round(ev.onset.values[cond == e] * FS_REF).astype(int)
+            c = c[(c + P3_OFFS[0] >= 0) & (c + P3_OFFS[-1] < x.shape[1])]
+            idx = c[:, None] + P3_OFFS
+            for k, ch in enumerate(chs):
+                X = x[k][idx]
+                ok = np.ptp(X[:, P3_T <= 800], axis=1) <= REJECT_PTP_UV
+                D.setdefault((os.path.basename(f).split('_')[0], e, ch), []).append(
+                    (X[ok].astype(np.float32), A[k][idx][ok].astype(np.complex64), slow[k][idx][ok].astype(np.float32)))
+    return {k: [np.concatenate(z) for z in zip(*v)] for k, v in D.items()}
+
+
+def evoked_power(Z):
+    """Bias-corrected power of the mean of analytic trials Z (n_tr, n_t)."""
+    n = len(Z)
+    return (np.abs(Z.sum(0)) ** 2 - (np.abs(Z) ** 2).sum(0)) / (n * (n - 1))
+
+
+P3D = p3_trials()
+P3, p3_rows, rng9 = {}, [], np.random.default_rng(SEED)
+for ch in CH_NAMES:
+    ss = [s for s in SUBJECTS if all(len(P3D.get((s, e, ch), [[]])[0]) >= MIN_TRIALS for e in P3_EVENTS)]
+    G = {}
+    for e in P3_EVENTS:
+        erp = np.array([P3D[s, e, ch][0].mean(0) for s in ss])
+        G[e] = dict(erp=erp - erp[:, p3_w(P3_BASE)].mean(1, keepdims=True),
+                    bp=np.array([P3D[s, e, ch][1].real.mean(0) for s in ss]),
+                    pow=np.array([(np.abs(P3D[s, e, ch][1]) ** 2).mean(0) for s in ss]),
+                    evk=np.array([evoked_power(P3D[s, e, ch][1]) for s in ss]))
+    m, c = G['mnt_correct'], G['city_correct']
+    dB = 10 * np.log10(m['pow'] / c['pow'])
+    P3[ch] = dict(G=G, n=len(ss), clu_erp=cluster_test((m['erp'] - c['erp'])[:, ::IMG_DECIM], 0),
+                  clu_pow=cluster_test(dB[:, ::IMG_DECIM], 0))
+    wt, wl = p3_w(P3_THETA_WIN), p3_w((300, 1100))
+    tot, evk = (m['pow'] - c['pow'])[:, wt].mean(), (m['evk'] - c['evk'])[:, wt].mean()
+    lat_p3 = P3_T[wl][(m['erp'] - c['erp'])[:, wl].argmax(1)]
+    lat_th = P3_T[wl][dB[:, wl].argmax(1)]
+    row = dict(channel=ch, n_subj=len(ss), P300_uV=m['erp'].mean(0).max(), P300_ms=P3_T[m['erp'].mean(0).argmax()],
+               theta_peak_dB=dB.mean(0).max(), theta_peak_ms=P3_T[dB.mean(0).argmax()],
+               bp_erp_peak_uV=np.abs(m['bp'].mean(0)).max(), increase_uV2=tot, evoked_share_of_increase_pct=100 * evk / tot,
+               lat_P300_subj=lat_p3.mean(), lat_theta_subj=lat_th.mean(), lat_diff_p=stats.ttest_rel(lat_p3, lat_th).pvalue)
+    row['lat_rho'], row['lat_rho_p'] = stats.spearmanr(lat_p3, lat_th)
+    r, al = [], []
+    for s in ss:
+        _, A, S = P3D[s, 'mnt_correct', ch]
+        if len(A) < 20:
+            continue
+        amp = S[:, p3_w(P3_AMP_WIN)].mean(1) - S[:, p3_w(P3_BASE)].mean(1)
+        r.append(np.arctanh(stats.spearmanr(amp, np.log(np.abs(A[:, wt]) ** 2).mean(1))[0]))
+        q = np.where(p3_w(P3_LAT_WIN))[0]
+        j = S[:, q].argmax(1)
+        inn = (j > 0) & (j < len(q) - 1)              # a real peak, not the window edge
+        if inn.sum() < 15:
+            continue
+        L, B, d = q[j[inn]], A[inn], np.arange(-125, 51)   # -250 to +100 ms around the slow peak
+        ix = np.arange(len(B))[:, None]
+
+        def share(lat):
+            Z = B[ix, lat[:, None] + d]
+            return 100 * evoked_power(Z).mean() / (np.abs(Z) ** 2).mean()
+        al.append((share(L), share(np.full(len(L), int(np.median(L)))),
+                   np.mean([share(rng9.permutation(L)) for _ in range(200)])))
+    r, al = np.array(r), np.array(al)
+    row.update(trial_r=np.tanh(r.mean()), trial_r_p=stats.ttest_1samp(r, 0).pvalue, share_aligned_pct=al[:, 0].mean(),
+               share_onset_pct=al[:, 1].mean(), share_shuffled_pct=al[:, 2].mean(),
+               aligned_vs_onset_p=stats.ttest_rel(al[:, 0], al[:, 1]).pvalue)
+    p3_rows.append(row)
+p3_df = pd.DataFrame(p3_rows)
+p3_df.to_csv(os.path.join(OUT_DIR, 'a9_theta_vs_P300.csv'), index=False)
+print(p3_df.round(3).T.to_string())
+
+
+# %%
+def p300_figure(chs=('cz', 'pz')):
+    v = (P3_T >= -200) & (P3_T <= 1000)
+    with plt.rc_context({'font.size': 12, 'axes.titlesize': 13}):
+        fig, axes = plt.subplots(3, len(chs), figsize=(10, 6.6), sharex=True, sharey='row')
+        for j, ch in enumerate(chs):
+            G, row = P3[ch]['G'], p3_df[p3_df.channel == ch].iloc[0]
+            for i, (key, yl) in enumerate([('erp', 'ERP (µV)'), ('bp', f'{band_tag}\nERP (µV)'),
+                                           ('pow', 'theta power\n(dB)')]):
+                ax = axes[i, j]
+                for e, lab in zip(P3_EVENTS, ['city, press', 'mountain, withhold']):
+                    X = G[e][key] if key != 'pow' else 10 * np.log10(G[e][key])
+                    m, se, n = mean_sem(X)
+                    ax.fill_between(P3_T[v], (m - se)[v], (m + se)[v], color=COL[e], alpha=0.2, lw=0)
+                    ax.plot(P3_T[v], m[v], color=COL[e], label=lab)
+                ax.axvline(0, color=INK2, lw=0.8)
+                ax.axvline(row.theta_peak_ms, color=INK, lw=1.2, ls='--')
+                ax.axvline(row.P300_ms, color=INK, lw=1.2, ls=':')
+                if j == 0:
+                    ax.set_ylabel(yl)
+            axes[0, j].set_title(f'{ch.upper()} (n = {P3[ch]["n"]})')
+            axes[-1, j].set_xlabel('time from image onset (ms)')
+            axes[0, j].set_ylim(-5, 10.5)
+            axes[1, j].set_ylim(-5, 5)
+            axes[0, j].text(row.theta_peak_ms - 10, 10, 'theta\npeak', ha='right', va='top', fontsize=11, color=INK)
+            axes[0, j].text(row.P300_ms + 10, 10, 'P300\npeak', ha='left', va='top', fontsize=11, color=INK)
+        axes[0, 0].legend(frameon=False, fontsize=11, loc='upper left', borderaxespad=0)
+        fig.tight_layout()
+        fig.savefig(os.path.join(OUT_DIR, 'fig9_theta_vs_P300.png'), dpi=200, bbox_inches='tight', facecolor='white')
+        plt.close(fig)
+
+
+p300_figure()
+print('saved fig9_theta_vs_P300.png')
